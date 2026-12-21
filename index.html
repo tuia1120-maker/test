@@ -6,8 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>QR照合カウント</title>
-  <!-- QRコード読み取りライブラリ -->
-  <script src="https://unpkg.com" type="text/javascript"></script>
+  <script src="https://cloudflare.com"></script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
@@ -45,6 +44,7 @@
       border-radius: 10px;
       overflow: hidden;
       background: #000;
+      min-height: 250px;
     }
     .ref-box {
       background: #e5f1ff;
@@ -97,7 +97,6 @@
 </head>
 <body>
 
-  <!-- 1. 送信先クラスター選択 -->
   <div class="card">
     <label for="clusterSelect">送信先クラスター名</label>
     <select id="clusterSelect">
@@ -110,7 +109,6 @@
     </select>
   </div>
 
-  <!-- 2. カメラ映像エリア -->
   <div class="card">
     <div id="reader"></div>
     <div class="ref-box">
@@ -118,7 +116,6 @@
     </div>
   </div>
 
-  <!-- 3. カウント表示＆操作 -->
   <div class="card">
     <div id="statusMsg" class="status-msg">QRコードをかざしてください</div>
     <div class="count-num" id="countDisplay">0</div>
@@ -132,9 +129,8 @@
   <script>
     let referenceCode = null;
     let count = 0;
-    let isCooldown = false; // 二重読み取り防止フラグ
+    let isCooldown = false;
 
-    // 起動時にURLパラメータ (?target=1Q良品ケース数 など) があれば自動選択
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
       const target = params.get('target');
@@ -150,32 +146,30 @@
       startScanner();
     });
 
-    // カメラ起動とQR読み取り処理
     function startScanner() {
+      if (typeof Html5Qrcode === "undefined") {
+        document.getElementById('statusMsg').innerText = "ライブラリ読み込みエラー（ネット接続を確認）";
+        return;
+      }
       const html5QrCode = new Html5Qrcode("reader");
       html5QrCode.start(
-        { facingMode: "environment" }, // 背面カメラを使用
+        { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (decodedText) => {
-          if (isCooldown) return; // クールダウン中は無視
-
-          // 読み取り成功時のクールダウン（1.5秒間は連続カウントしない）
+          if (isCooldown) return;
           isCooldown = true;
           setTimeout(() => { isCooldown = false; }, 1500);
-
           handleScan(decodedText);
         },
-        (errorMessage) => { /* 読み取り待機中のエラーは無視 */ }
+        (errorMessage) => {}
       ).catch(err => {
-        document.getElementById('statusMsg').innerText = "カメラ起動エラー（HTTPS環境が必要です）";
+        document.getElementById('statusMsg').innerText = "カメラ起動エラー: " + err;
       });
     }
 
-    // 照合とカウント処理
     function handleScan(code) {
       const statusEl = document.getElementById('statusMsg');
 
-      // 1回目は基準QRとして登録してカウント1にする
       if (referenceCode === null) {
         referenceCode = code;
         count = 1;
@@ -187,7 +181,6 @@
         return;
       }
 
-      // 2回目以降は基準QRと照合
       if (code === referenceCode) {
         count++;
         statusEl.innerText = "一致しました！（+1）";
@@ -201,12 +194,10 @@
       }
     }
 
-    // 画面の数値更新
     function updateDisplay() {
       document.getElementById('countDisplay').innerText = count;
     }
 
-    // 1つ減らす（誤カウント修正用）
     function decrementCount() {
       if (count > 0) {
         count--;
@@ -216,7 +207,6 @@
       }
     }
 
-    // リセット
     function resetAll() {
       referenceCode = null;
       count = 0;
@@ -226,7 +216,6 @@
       updateDisplay();
     }
 
-    // 簡易ビープ音（iPhoneでは画面タップ後に鳴るようになります）
     function playBeep(freq) {
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -238,12 +227,9 @@
       } catch (e) {}
     }
 
-    // i-ReporterへカスタムURLスキームで送信
     function sendToIReporter() {
       const cluster = encodeURIComponent(document.getElementById('clusterSelect').value);
       const val = encodeURIComponent(count);
-      
-      // i-ReporterのカスタムURLスキーム形式に合わせて調整してください
       const url = `jp.co.cimtops.ireporter.setcluster://?cluster=${cluster}&value=${val}`;
       window.location.href = url;
     }
