@@ -83,6 +83,12 @@
       border-radius: 10px;
       cursor: pointer;
     }
+    .btn-start {
+      background-color: #007aff;
+      color: #fff;
+      width: 100%;
+      margin-bottom: 10px;
+    }
     .btn-reset { background-color: #e5e5ea; color: #1c1c1e; }
     .btn-minus { background-color: #ff9500; color: #fff; flex: 0.5; }
     .btn-send {
@@ -110,6 +116,7 @@
   </div>
 
   <div class="card">
+    <button id="startBtn" class="btn-start" onclick="startScanner()">カメラを起動する</button>
     <div id="reader"></div>
     <div class="ref-box">
       <strong>基準QR：</strong><span id="refText">未設定（1回目のQRを基準にします）</span>
@@ -117,7 +124,7 @@
   </div>
 
   <div class="card">
-    <div id="statusMsg" class="status-msg">QRコードをかざしてください</div>
+    <div id="statusMsg" class="status-msg">上のボタンを押してカメラを起動してください</div>
     <div class="count-num" id="countDisplay">0</div>
     <div class="btn-group">
       <button class="btn-minus" onclick="decrementCount()">-1</button>
@@ -130,6 +137,7 @@
     let referenceCode = null;
     let count = 0;
     let isCooldown = false;
+    let html5QrCode = null;
 
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
@@ -147,11 +155,18 @@
     });
 
     function startScanner() {
+      const statusEl = document.getElementById('statusMsg');
       if (typeof Html5Qrcode === "undefined") {
-        document.getElementById('statusMsg').innerText = "ライブラリ読み込みエラー（ネット接続を確認）";
+        statusEl.innerText = "エラー：QRライブラリを読み込めません";
+        statusEl.className = "status-msg ng";
         return;
       }
-      const html5QrCode = new Html5Qrcode("reader");
+
+      if (html5QrCode) {
+        return;
+      }
+
+      html5QrCode = new Html5Qrcode("reader");
       html5QrCode.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
@@ -162,8 +177,14 @@
           handleScan(decodedText);
         },
         (errorMessage) => {}
-      ).catch(err => {
-        document.getElementById('statusMsg').innerText = "カメラ起動エラー: " + err;
+      ).then(() => {
+        document.getElementById('startBtn').style.display = 'none';
+        statusEl.innerText = "QRコードをかざしてください";
+        statusEl.className = "status-msg";
+      }).catch(err => {
+        html5QrCode = null;
+        statusEl.innerText = "起動エラー: " + err;
+        statusEl.className = "status-msg ng";
       });
     }
 
