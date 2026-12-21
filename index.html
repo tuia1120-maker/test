@@ -6,7 +6,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>QR照合カウント</title>
-  <script src="https://cloudflare.com"></script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
@@ -124,7 +123,7 @@
   </div>
 
   <div class="card">
-    <div id="statusMsg" class="status-msg">上のボタンを押してカメラを起動してください</div>
+    <div id="statusMsg" class="status-msg">ライブラリを読み込み中...</div>
     <div class="count-num" id="countDisplay">0</div>
     <div class="btn-group">
       <button class="btn-minus" onclick="decrementCount()">-1</button>
@@ -139,7 +138,24 @@
     let isCooldown = false;
     let html5QrCode = null;
 
-    window.addEventListener('DOMContentLoaded', () => {
+    // QR読み取りライブラリを動的に読み込む（URL切れ防止）
+    function loadQrLibrary() {
+      return new Promise((resolve, reject) => {
+        if (typeof Html5Qrcode !== "undefined") {
+          resolve();
+          return;
+        }
+        const script = document.createElement("script");
+        const base = "https://jsdelivr.net";
+        const pkg = "html5-qrcode@2.3.8/html5-qrcode.min.js";
+        script.src = base + pkg;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error("通信エラーでライブラリを取得できませんでした"));
+        document.head.appendChild(script);
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
       const target = params.get('target');
       if (target) {
@@ -151,12 +167,23 @@
           }
         }
       }
-      startScanner();
+
+      try {
+        await loadQrLibrary();
+        document.getElementById('statusMsg').innerText = "準備完了：カメラを起動します";
+        startScanner();
+      } catch (e) {
+        const statusEl = document.getElementById('statusMsg');
+        statusEl.innerText = "エラー：" + e.message;
+        statusEl.className = "status-msg ng";
+      }
     });
 
-    function startScanner() {
+    async function startScanner() {
       const statusEl = document.getElementById('statusMsg');
-      if (typeof Html5Qrcode === "undefined") {
+      try {
+        await loadQrLibrary();
+      } catch (e) {
         statusEl.innerText = "エラー：QRライブラリを読み込めません";
         statusEl.className = "status-msg ng";
         return;
