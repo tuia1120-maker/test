@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>QR照合カウント</title>
+  <!-- QRコード読み取りライブラリ -->
+  <script src="https://unpkg.com" type="text/javascript"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      background-color: #f2f2f7;
+      color: #1c1c1e;
+      margin: 0;
+      padding: 16px;
+      text-align: center;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      color: #636366;
+      margin-bottom: 6px;
+      font-weight: bold;
+    }
+    select {
+      width: 100%;
+      padding: 12px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 1px solid #d1d1d6;
+      background-color: #fff;
+      font-weight: bold;
+    }
+    #reader {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #000;
+    }
+    .ref-box {
+      background: #e5f1ff;
+      color: #004085;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      word-break: break-all;
+      margin-top: 10px;
+    }
+    .count-num {
+      font-size: 56px;
+      font-weight: 800;
+      color: #007aff;
+      margin: 8px 0;
+    }
+    .status-msg {
+      font-size: 15px;
+      font-weight: bold;
+      min-height: 22px;
+      margin-bottom: 8px;
+    }
+    .ok { color: #34c759; }
+    .ng { color: #ff3b30; }
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button {
+      flex: 1;
+      padding: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn-reset { background-color: #e5e5ea; color: #1c1c1e; }
+    .btn-minus { background-color: #ff9500; color: #fff; flex: 0.5; }
+    .btn-send {
+      background-color: #34c759;
+      color: #fff;
+      width: 100%;
+      font-size: 18px;
+      padding: 16px;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. 送信先クラスター選択 -->
+  <div class="card">
+    <label for="clusterSelect">送信先クラスター名</label>
+    <select id="clusterSelect">
+      <option value="前残良品ケース数">前残良品ケース数</option>
+      <option value="1Q良品ケース数">1Q良品ケース数</option>
+      <option value="2Q良品ケース数">2Q良品ケース数</option>
+      <option value="3Q良品ケース">3Q良品ケース</option>
+      <option value="4Q良品ケース数">4Q良品ケース数</option>
+      <option value="5Q良品ケース数">5Q良品ケース数</option>
+    </select>
+  </div>
+
+  <!-- 2. カメラ映像エリア -->
+  <div class="card">
+    <div id="reader"></div>
+    <div class="ref-box">
+      <strong>基準QR：</strong><span id="refText">未設定（1回目のQRを基準にします）</span>
+    </div>
+  </div>
+
+  <!-- 3. カウント表示＆操作 -->
+  <div class="card">
+    <div id="statusMsg" class="status-msg">QRコードをかざしてください</div>
+    <div class="count-num" id="countDisplay">0</div>
+    <div class="btn-group">
+      <button class="btn-minus" onclick="decrementCount()">-1</button>
+      <button class="btn-reset" onclick="resetAll()">基準とカウントをリセット</button>
+    </div>
+    <button class="btn-send" onclick="sendToIReporter()">i-Reporterへ送信</button>
+  </div>
+
+  <script>
+    let referenceCode = null;
+    let count = 0;
+    let isCooldown = false; // 二重読み取り防止フラグ
+
+    // 起動時にURLパラメータ (?target=1Q良品ケース数 など) があれば自動選択
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const target = params.get('target');
+      if (target) {
+        const select = document.getElementById('clusterSelect');
+        for (let option of select.options) {
+          if (option.value === target) {
+            select.value = target;
+            break;
+          }
+        }
+      }
+      startScanner();
+    });
+
+    // カメラ起動とQR読み取り処理
+    function startScanner() {
+      const html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+        { facingMode: "environment" }, // 背面カメラを使用
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        (decodedText) => {
+          if (isCooldown) return; // クールダウン中は無視
+
+          // 読み取り成功時のクールダウン（1.5秒間は連続カウントしない）
+          isCooldown = true;
+          setTimeout(() => { isCooldown = false; }, 1500);
+
+          handleScan(decodedText);
+        },
+        (errorMessage) => { /* 読み取り待機中のエラーは無視 */ }
+      ).catch(err => {
+        document.getElementById('statusMsg').innerText = "カメラ起動エラー（HTTPS環境が必要です）";
+      });
+    }
+
+    // 照合とカウント処理
+    function handleScan(code) {
+      const statusEl = document.getElementById('statusMsg');
+
+      // 1回目は基準QRとして登録してカウント1にする
+      if (referenceCode === null) {
+        referenceCode = code;
+        count = 1;
+        document.getElementById('refText').innerText = referenceCode;
+        statusEl.innerText = "基準QRを登録しました（+1）";
+        statusEl.className = "status-msg ok";
+        updateDisplay();
+        playBeep(880);
+        return;
+      }
+
+      // 2回目以降は基準QRと照合
+      if (code === referenceCode) {
+        count++;
+        statusEl.innerText = "一致しました！（+1）";
+        statusEl.className = "status-msg ok";
+        updateDisplay();
+        playBeep(880);
+      } else {
+        statusEl.innerText = "⚠️ 異なるQRコードです！";
+        statusEl.className = "status-msg ng";
+        playBeep(300);
+      }
+    }
+
+    // 画面の数値更新
+    function updateDisplay() {
+      document.getElementById('countDisplay').innerText = count;
+    }
+
+    // 1つ減らす（誤カウント修正用）
+    function decrementCount() {
+      if (count > 0) {
+        count--;
+        updateDisplay();
+        document.getElementById('statusMsg').innerText = "カウントを1減らしました";
+        document.getElementById('statusMsg').className = "status-msg";
+      }
+    }
+
+    // リセット
+    function resetAll() {
+      referenceCode = null;
+      count = 0;
+      document.getElementById('refText').innerText = "未設定（1回目のQRを基準にします）";
+      document.getElementById('statusMsg').innerText = "リセットしました";
+      document.getElementById('statusMsg').className = "status-msg";
+      updateDisplay();
+    }
+
+    // 簡易ビープ音（iPhoneでは画面タップ後に鳴るようになります）
+    function playBeep(freq) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.frequency.value = freq;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 120);
+      } catch (e) {}
+    }
+
+    // i-ReporterへカスタムURLスキームで送信
+    function sendToIReporter() {
+      const cluster = encodeURIComponent(document.getElementById('clusterSelect').value);
+      const val = encodeURIComponent(count);
+      
+      // i-ReporterのカスタムURLスキーム形式に合わせて調整してください
+      const url = `jp.co.cimtops.ireporter.setcluster://?cluster=${cluster}&value=${val}`;
+      window.location.href = url;
+    }
+  </script>
+</body>
+</html>
