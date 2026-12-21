@@ -123,7 +123,7 @@
   </div>
 
   <div class="card">
-    <div id="statusMsg" class="status-msg">ライブラリを読み込み中...</div>
+    <div id="statusMsg" class="status-msg">準備中...</div>
     <div class="count-num" id="countDisplay">0</div>
     <div class="btn-group">
       <button class="btn-minus" onclick="decrementCount()">-1</button>
@@ -138,21 +138,33 @@
     let isCooldown = false;
     let html5QrCode = null;
 
-    // QR読み取りライブラリを動的に読み込む（URL切れ防止）
-    function loadQrLibrary() {
+    function loadScript(url) {
       return new Promise((resolve, reject) => {
-        if (typeof Html5Qrcode !== "undefined") {
-          resolve();
-          return;
-        }
-        const script = document.createElement("script");
-        const base = "https://jsdelivr.net";
-        const pkg = "html5-qrcode@2.3.8/html5-qrcode.min.js";
-        script.src = base + pkg;
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error("通信エラーでライブラリを取得できませんでした"));
-        document.head.appendChild(script);
+        const s = document.createElement("script");
+        s.src = url;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error("読み込み失敗: " + url));
+        document.head.appendChild(s);
       });
+    }
+
+    async function ensureQrLibrary() {
+      if (typeof Html5Qrcode !== "undefined") return;
+
+      const cdnUrls = [
+        ["https:/", "cdnjs.cloudflare.com", "ajax", "libs", "html5-qrcode", "2.3.9", "html5-qrcode.min.js"].join("/"),
+        ["https:/", "cdn.jsdelivr.net", "npm", "html5-qrcode@2.3.8", "html5-qrcode.min.js"].join("/")
+      ];
+
+      for (const url of cdnUrls) {
+        try {
+          await loadScript(url);
+          if (typeof Html5Qrcode !== "undefined") return;
+        } catch (e) {
+          // 次のCDNを試す
+        }
+      }
+      throw new Error("通信エラーでQRライブラリを取得できませんでした");
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
@@ -168,13 +180,13 @@
         }
       }
 
+      const statusEl = document.getElementById('statusMsg');
       try {
-        await loadQrLibrary();
-        document.getElementById('statusMsg').innerText = "準備完了：カメラを起動します";
+        await ensureQrLibrary();
+        statusEl.innerText = "カメラを起動しています...";
         startScanner();
       } catch (e) {
-        const statusEl = document.getElementById('statusMsg');
-        statusEl.innerText = "エラー：" + e.message;
+        statusEl.innerText = e.message;
         statusEl.className = "status-msg ng";
       }
     });
@@ -182,37 +194,35 @@
     async function startScanner() {
       const statusEl = document.getElementById('statusMsg');
       try {
-        await loadQrLibrary();
+        await ensureQrLibrary();
       } catch (e) {
-        statusEl.innerText = "エラー：QRライブラリを読み込めません";
+        statusEl.innerText = e.message;
         statusEl.className = "status-msg ng";
         return;
       }
 
-      if (html5QrCode) {
-        return;
-      }
+      if (html5QrCode) return;
 
       html5QrCode = new Html5Qrcode("reader");
-      html5QrCode.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        (decodedText) => {
-          if (isCooldown) return;
-          isCooldown = true;
-          setTimeout(() => { isCooldown = false; }, 1500);
-          handleScan(decodedText);
-        },
-        (errorMessage) => {}
-      ).then(() => {
-        document.getElementById('startBtn').style.display = 'none';
-        statusEl.innerText = "QRコードをかざしてください";
-        statusEl.className = "status-msg";
-      }).catch(err => {
-        html5QrCode = null;
-        statusEl.innerText = "起動エラー: " + err;
-        statusEl.className = "status-msg ng";
-      });
+      const config = { fps: 10, qrbox: { width: 220, height: 220 } };
+      const onSuccess = (decodedText) => {
+        if (isCooldown) return;
+        isCooldown = true;
+        setTimeout(() => { isCooldown = false; }, 1500);
+        handleScan(decodedText);
+      };
+
+      html5QrCode.start({ facingMode: "environment" }, config, onSuccess, () => {})
+        .then(() => {
+          document.getElementById('startBtn').style.display = 'none';
+          statusEl.innerText = "QRコードをかざしてください";
+          statusEl.className = "status-msg";
+        })
+        .catch(err => {
+          html5QrCode = null;
+          statusEl.innerText = "カメラ起動エラー: " + err;
+          statusEl.className = "status-msg ng";
+        });
     }
 
     function handleScan(code) {
