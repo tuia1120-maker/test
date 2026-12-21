@@ -285,10 +285,10 @@
       } catch (e) {}
     }
 
-    function sendToIReporter() {
+        function sendToIReporter() {
       const cluster = encodeURIComponent(document.getElementById('clusterSelect').value);
       const val = encodeURIComponent(count);
-      const url = `jp.co.cimtops.ireporter.setcluster://?cluster=${cluster}&value=${val}`;
+      const url = `jp.co.cimtops.ireporter.setcluster://${cluster}=${val}`;
       window.location.href = url;
     }
   </script>
